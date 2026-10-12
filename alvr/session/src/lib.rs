@@ -615,6 +615,20 @@ mod tests {
     }
 
     #[test]
+    fn legacy_session_defaults_tremor_to_disabled() {
+        let mut old = json::to_value(SessionConfig::default()).unwrap();
+        old["session_settings"]["headset"]["controllers"]["content"]
+            .as_object_mut()
+            .unwrap()
+            .remove("tremor_stabilization");
+        let mut session = SessionConfig::default();
+        session.merge_from_json(&old).unwrap();
+        let settings = session.to_settings();
+        let controllers = settings.headset.controllers.as_option().unwrap();
+        assert!(controllers.tremor_stabilization.as_option().is_none());
+    }
+
+    #[test]
     fn test_session_extrapolation_trivial() {
         SessionConfig::default()
             .merge_from_json(&json::to_value(SessionConfig::default()).unwrap())

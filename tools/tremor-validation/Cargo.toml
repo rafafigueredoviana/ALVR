@@ -1,0 +1,11 @@
+[package]
+name = "tremor-validation"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Deliberately independent: no server, native SDK, or procedural macro dependencies.
+[workspace]
+
+[dependencies]
+glam = "=0.30.0"

@@ -1,5 +1,8 @@
 mod body;
 mod face;
+mod tremor;
+#[cfg(test)]
+mod tremor_tests;
 mod vmc;
 
 pub use body::*;
@@ -52,6 +55,10 @@ struct MotionConfig {
 }
 
 pub struct TrackingManager {
+    controller_filters: [tremor::ControllerFilter; 2],
+    tremor_config: Option<alvr_session::ControllerTremorConfig>,
+    controller_offsets: [f32; 6],
+    skeleton_active: [bool; 2],
     last_head_pose: Pose,             // client's reference space
     inverse_recentering_origin: Pose, // client's reference space
     device_motions_history: HashMap<u64, VecDeque<(Duration, DeviceMotion)>>,
@@ -63,6 +70,10 @@ pub struct TrackingManager {
 impl TrackingManager {
     pub fn new(max_history_size: usize) -> TrackingManager {
         TrackingManager {
+            controller_filters: Default::default(),
+            tremor_config: None,
+            controller_offsets: [0.0; 6],
+            skeleton_active: [false; 2],
             last_head_pose: Pose::default(),
             inverse_recentering_origin: Pose::default(),
             device_motions_history: HashMap::new(),
@@ -77,6 +88,7 @@ impl TrackingManager {
         position_recentering_mode: PositionRecenteringMode,
         rotation_recentering_mode: RotationRecenteringMode,
     ) {
+        self.controller_filters.iter_mut().for_each(|f| f.reset());
         let position = match position_recentering_mode {
             PositionRecenteringMode::Disabled => Vec3::ZERO,
             PositionRecenteringMode::LocalFloor => {
@@ -127,6 +139,40 @@ impl TrackingManager {
         timestamp: Duration,
         device_motions: &[(u64, DeviceMotion)],
     ) {
+        let controllers = headset_config.controllers.as_option();
+        let tremor_config = controllers
+            .filter(|c| c.tracked)
+            .and_then(|c| c.tremor_stabilization.as_option())
+            .cloned();
+        let offsets = controllers
+            .map(|c| {
+                [
+                    c.left_controller_position_offset[0],
+                    c.left_controller_position_offset[1],
+                    c.left_controller_position_offset[2],
+                    c.left_controller_rotation_offset[0],
+                    c.left_controller_rotation_offset[1],
+                    c.left_controller_rotation_offset[2],
+                ]
+            })
+            .unwrap_or([0.0; 6]);
+        if self.tremor_config != tremor_config || self.controller_offsets != offsets {
+            self.controller_filters.iter_mut().for_each(|f| f.reset());
+            self.tremor_config = tremor_config;
+            self.controller_offsets = offsets;
+        }
+        for (index, id) in [*HAND_LEFT_ID, *HAND_RIGHT_ID].into_iter().enumerate() {
+            if !device_motions.iter().any(|(device_id, _)| *device_id == id) {
+                self.controller_filters[index].reset();
+                if self
+                    .tremor_config
+                    .as_ref()
+                    .is_some_and(|c| c.position_enabled || c.rotation_enabled)
+                {
+                    self.device_motions_history.remove(&id);
+                }
+            }
+        }
         let mut device_motion_configs = HashMap::new();
         device_motion_configs.insert(*HEAD_ID, MotionConfig::default());
         device_motion_configs.extend([
@@ -197,6 +243,25 @@ impl TrackingManager {
                     .cross(motion.pose.orientation * config.pose_offset.position);
                 motion.angular_velocity =
                     motion.pose.orientation.conjugate() * motion.angular_velocity;
+
+                if let Some(index) = [*HAND_LEFT_ID, *HAND_RIGHT_ID]
+                    .iter()
+                    .position(|id| *id == device_id)
+                {
+                    if let Some(config) = self
+                        .tremor_config
+                        .as_ref()
+                        .filter(|c| c.position_enabled || c.rotation_enabled)
+                    {
+                        let Some(filtered) =
+                            self.controller_filters[index].apply(timestamp, motion, config)
+                        else {
+                            self.device_motions_history.remove(&device_id);
+                            continue;
+                        };
+                        motion = filtered;
+                    }
+                }
 
                 fn cutoff(v: Vec3, threshold: f32) -> Vec3 {
                     if v.length_squared() > threshold * threshold {
@@ -394,6 +459,16 @@ pub fn tracking_loop(
             let mut tracking_manager_lock = ctx.tracking_manager.write();
             let session_manager_lock = SESSION_MANAGER.read();
             let headset_config = &session_manager_lock.settings().headset;
+            for index in 0..2 {
+                let active = tracking.hand_skeletons[index].is_some();
+                if tracking_manager_lock.skeleton_active[index] != active {
+                    tracking_manager_lock.controller_filters[index].reset();
+                    tracking_manager_lock.skeleton_active[index] = active;
+                }
+            }
+
+            // Skeleton-only packets remove controller motions above. In multimodal mode a
+            // skeleton may coexist with a physical controller, so preserve controller filtering.
 
             let device_motion_keys = tracking
                 .device_motions
@@ -427,9 +502,7 @@ pub fn tracking_loop(
                     .filter_map(move |id| {
                         Some((
                             (*DEVICE_ID_TO_PATH.get(id)?).into(),
-                            tracking_manager_lock
-                                .get_device_motion(*id, timestamp)
-                                .unwrap(),
+                            tracking_manager_lock.get_device_motion(*id, timestamp)?,
                         ))
                     })
                     .collect::<Vec<(String, DeviceMotion)>>();
@@ -517,13 +590,11 @@ pub fn tracking_loop(
                 let tracking_manager_lock = ctx.tracking_manager.read();
                 let device_motions = device_motion_keys
                     .iter()
-                    .map(move |id| {
-                        (
+                    .filter_map(move |id| {
+                        Some((
                             *id,
-                            tracking_manager_lock
-                                .get_device_motion(*id, timestamp)
-                                .unwrap(),
-                        )
+                            tracking_manager_lock.get_device_motion(*id, timestamp)?,
+                        ))
                     })
                     .collect::<Vec<(u64, DeviceMotion)>>();
 
@@ -546,13 +617,11 @@ pub fn tracking_loop(
                 let tracking_manager_lock = ctx.tracking_manager.read();
                 let device_motions = device_motion_keys
                     .iter()
-                    .map(move |id| {
-                        (
+                    .filter_map(move |id| {
+                        Some((
                             *id,
-                            tracking_manager_lock
-                                .get_device_motion(*id, timestamp)
-                                .unwrap(),
-                        )
+                            tracking_manager_lock.get_device_motion(*id, timestamp)?,
+                        ))
                     })
                     .collect::<Vec<_>>();
                 sink.send_tracking(&device_motions);

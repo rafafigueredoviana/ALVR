@@ -1177,9 +1177,43 @@ pub struct HandSkeletonConfig {
     pub predict: bool,
 }
 
+#[derive(SettingsSchema, Serialize, Deserialize, Clone, PartialEq)]
+pub struct ControllerTremorConfig {
+    #[schema(flag = "real-time")]
+    pub position_enabled: bool,
+    #[schema(flag = "real-time")]
+    #[schema(gui(slider(min = 0.1, max = 20.0)), suffix = "Hz")]
+    pub position_min_cutoff: f32,
+    #[schema(flag = "real-time")]
+    #[schema(strings(help = "Cutoff increase per linear speed: Hz/(m/s)."))]
+    #[schema(gui(slider(min = 0.0, max = 20.0)))]
+    pub position_beta: f32,
+    #[schema(flag = "real-time")]
+    #[schema(gui(slider(min = 0.1, max = 20.0)), suffix = "Hz")]
+    pub position_derivative_cutoff: f32,
+    #[schema(flag = "real-time")]
+    pub rotation_enabled: bool,
+    #[schema(flag = "real-time")]
+    #[schema(gui(slider(min = 0.1, max = 20.0)), suffix = "Hz")]
+    pub rotation_min_cutoff: f32,
+    #[schema(flag = "real-time")]
+    #[schema(strings(help = "Cutoff increase per angular speed: Hz/(rad/s)."))]
+    #[schema(gui(slider(min = 0.0, max = 20.0)))]
+    pub rotation_beta: f32,
+    #[schema(flag = "real-time")]
+    #[schema(gui(slider(min = 0.1, max = 20.0)), suffix = "Hz")]
+    pub rotation_derivative_cutoff: f32,
+}
+
 #[derive(SettingsSchema, Serialize, Deserialize, Clone)]
 #[schema(collapsible)]
 pub struct ControllersConfig {
+    #[schema(flag = "real-time")]
+    #[schema(strings(
+        display_name = "Controller tremor stabilization",
+        help = "Experimental controller pose smoothing. Stronger smoothing adds lag. Start with rotation only. Velocity cutoffs only suppress small velocities; they do not smooth poses."
+    ))]
+    pub tremor_stabilization: Switch<ControllerTremorConfig>,
     #[schema(strings(help = "Turning this off will make the controllers appear powered off."))]
     #[schema(flag = "real-time")]
     pub tracked: bool,
@@ -2049,6 +2083,19 @@ pub fn session_settings_default() -> SettingsDefault {
                         },
                     },
                     steamvr_pipeline_frames: 2.1,
+                    tremor_stabilization: SwitchDefault {
+                        enabled: false,
+                        content: ControllerTremorConfigDefault {
+                            position_enabled: false,
+                            position_min_cutoff: 1.5,
+                            position_beta: 3.0,
+                            position_derivative_cutoff: 1.0,
+                            rotation_enabled: true,
+                            rotation_min_cutoff: 1.0,
+                            rotation_beta: 0.5,
+                            rotation_derivative_cutoff: 1.0,
+                        },
+                    },
                     linear_velocity_cutoff: 0.05,
                     angular_velocity_cutoff: 10.0,
                     left_controller_position_offset: ArrayDefault {
