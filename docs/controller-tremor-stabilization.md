@@ -14,9 +14,8 @@ Windows dependency preparation is in `alvr/xtask/src/dependencies.rs`.
 
 `alvr/server_core/src/tracking/mod.rs::report_device_motions` recenters each motion,
 applies controller rotation and position offsets, then applies the new filter before
-velocity cutoffs and insertion into timestamped history. Only HAND_LEFT_ID and HAND_RIGHT_ID
-are filtered. Head/body poses, button packets, triggers, sticks, gestures, and skeleton
-joints use their existing paths. Left and right have independent bounded states, with no
+velocity cutoffs and insertion into timestamped history. The controller setting filters
+HAND_LEFT_ID and HAND_RIGHT_ID. Left and right have independent bounded states, with no
 allocation in the filter itself. The existing tracking manager still allocates its mapping
 and history outside the filter.
 
@@ -73,6 +72,19 @@ tracking loss or a mode change invisible in packet contents. Observable absence 
 changes reset, but perfect tracking-loss/reacquisition reset would require a client/protocol
 extension. In multimodal tracking, skeleton and physical-controller data can coexist; valid
 controller packets are still filtered, and skeleton joints remain unchanged.
+
+## Headset stabilization for recording
+
+Enable **Headset tracking stabilization** under **Settings → Headset** in the ALVR
+Dashboard. The headset setting is off by default and applies while streaming. Start
+with rotation enabled at 3 Hz. Lower the rotation minimum cutoff for more smoothing
+or raise it for a more responsive view. Enable position smoothing if small head
+translations are visible in the clip. Turn the setting off again if head movement feels
+delayed or uncomfortable.
+
+This setting smooths the headset pose used to render the SteamVR view, including
+when capturing the SteamVR mirror or a game window that follows the headset. The
+controller setting can be adjusted independently.
 
 ## Windows prerequisites and build commands
 

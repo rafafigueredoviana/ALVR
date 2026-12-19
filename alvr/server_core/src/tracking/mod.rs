@@ -25,8 +25,8 @@ use alvr_common::{
 use alvr_events::{EventType, TrackingEvent};
 use alvr_packets::{FaceData, Tracking};
 use alvr_session::{
-    settings_schema::Switch, BodyTrackingConfig, HeadsetConfig, PositionRecenteringMode,
-    RotationRecenteringMode, Settings, VMCConfig,
+    settings_schema::Switch, BodyTrackingConfig, HeadsetConfig, PoseStabilizationConfig,
+    PositionRecenteringMode, RotationRecenteringMode, Settings, VMCConfig,
 };
 use alvr_sockets::StreamReceiver;
 use std::{
@@ -55,8 +55,10 @@ struct MotionConfig {
 }
 
 pub struct TrackingManager {
-    controller_filters: [tremor::ControllerFilter; 2],
-    tremor_config: Option<alvr_session::ControllerTremorConfig>,
+    headset_filter: tremor::PoseFilter,
+    headset_stabilization: Option<PoseStabilizationConfig>,
+    controller_filters: [tremor::PoseFilter; 2],
+    tremor_config: Option<PoseStabilizationConfig>,
     controller_offsets: [f32; 6],
     skeleton_active: [bool; 2],
     last_head_pose: Pose,             // client's reference space
@@ -70,6 +72,8 @@ pub struct TrackingManager {
 impl TrackingManager {
     pub fn new(max_history_size: usize) -> TrackingManager {
         TrackingManager {
+            headset_filter: Default::default(),
+            headset_stabilization: None,
             controller_filters: Default::default(),
             tremor_config: None,
             controller_offsets: [0.0; 6],
@@ -88,6 +92,7 @@ impl TrackingManager {
         position_recentering_mode: PositionRecenteringMode,
         rotation_recentering_mode: RotationRecenteringMode,
     ) {
+        self.headset_filter.reset();
         self.controller_filters.iter_mut().for_each(|f| f.reset());
         let position = match position_recentering_mode {
             PositionRecenteringMode::Disabled => Vec3::ZERO,
@@ -139,6 +144,22 @@ impl TrackingManager {
         timestamp: Duration,
         device_motions: &[(u64, DeviceMotion)],
     ) {
+        let headset_stabilization = headset_config
+            .tracking_stabilization
+            .as_option()
+            .filter(|config| config.position_enabled || config.rotation_enabled)
+            .cloned();
+        if self.headset_stabilization != headset_stabilization {
+            self.headset_filter.reset();
+            self.headset_stabilization = headset_stabilization;
+        }
+        if self.headset_stabilization.is_some()
+            && !device_motions.iter().any(|(id, _)| *id == *HEAD_ID)
+        {
+            self.headset_filter.reset();
+            self.device_motions_history.remove(&*HEAD_ID);
+        }
+
         let controllers = headset_config.controllers.as_option();
         let tremor_config = controllers
             .filter(|c| c.tracked)
@@ -225,11 +246,8 @@ impl TrackingManager {
             );
         }
 
-        for &(device_id, mut motion) in device_motions {
-            if device_id == *HEAD_ID {
-                self.last_head_pose = motion.pose;
-            }
-
+        for &(device_id, raw_motion) in device_motions {
+            let mut motion = raw_motion;
             if let Some(config) = device_motion_configs.get(&device_id) {
                 // Recenter
                 motion = self.recenter_motion(motion);
@@ -244,7 +262,17 @@ impl TrackingManager {
                 motion.angular_velocity =
                     motion.pose.orientation.conjugate() * motion.angular_velocity;
 
-                if let Some(index) = [*HAND_LEFT_ID, *HAND_RIGHT_ID]
+                if device_id == *HEAD_ID {
+                    if let Some(config) = &self.headset_stabilization {
+                        let Some(filtered) = self.headset_filter.apply(timestamp, motion, config)
+                        else {
+                            self.device_motions_history.remove(&device_id);
+                            continue;
+                        };
+                        motion = filtered;
+                    }
+                    self.last_head_pose = raw_motion.pose;
+                } else if let Some(index) = [*HAND_LEFT_ID, *HAND_RIGHT_ID]
                     .iter()
                     .position(|id| *id == device_id)
                 {

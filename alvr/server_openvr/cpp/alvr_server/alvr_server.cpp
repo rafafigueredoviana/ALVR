@@ -394,7 +394,7 @@ void SetTracking(
     const FfiDeviceMotion* bodyTrackerMotions,
     int bodyTrackerMotionCount
 ) {
-    if (g_driver_provider.hmd) {
+    if (g_driver_provider.hmd && headMotion.deviceID == HEAD_ID) {
         g_driver_provider.hmd->OnPoseUpdated(targetTimestampNs, headMotion);
     }
 

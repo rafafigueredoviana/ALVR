@@ -1,14 +1,14 @@
-//! Controller-only adaptive pose smoothing. Angular velocities leaving this module are local,
+//! Adaptive pose smoothing. Angular velocities leaving this module are local,
 //! matching the existing server/OpenVR path; position velocities are in recentered world space.
 use alvr_common::{
     glam::{Quat, Vec3},
     DeviceMotion, Pose,
 };
-use alvr_session::ControllerTremorConfig;
+use alvr_session::PoseStabilizationConfig;
 use std::time::Duration;
 
 #[derive(Default)]
-pub(super) struct ControllerFilter {
+pub(super) struct PoseFilter {
     previous: Option<(Duration, Pose, Pose)>, // timestamp, raw, filtered
     linear_derivative: Vec3,
     angular_derivative: Vec3,
@@ -17,8 +17,8 @@ pub(super) struct ControllerFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn config() -> ControllerTremorConfig {
-        ControllerTremorConfig {
+    fn config() -> PoseStabilizationConfig {
+        PoseStabilizationConfig {
             position_enabled: true,
             position_min_cutoff: 1.5,
             position_beta: 3.0,
@@ -44,7 +44,7 @@ mod tests {
 
     #[test]
     fn synthetic_attenuation_and_step_delay() {
-        let mut filter = ControllerFilter::default();
+        let mut filter = PoseFilter::default();
         let mut input_energy = 0.0;
         let mut position_energy = 0.0;
         let mut rotation_energy = 0.0;
@@ -85,8 +85,8 @@ mod tests {
 
     #[test]
     fn sign_equivalence_and_shortest_path() {
-        let mut a = ControllerFilter::default();
-        let mut b = ControllerFilter::default();
+        let mut a = PoseFilter::default();
+        let mut b = PoseFilter::default();
         for i in 0..100 {
             let input = motion(0.0, 3.0 + i as f32 * 0.003);
             let mut opposite = input;
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn variable_intervals_and_velocity_frames() {
-        let mut filter = ControllerFilter::default();
+        let mut filter = PoseFilter::default();
         let mut previous = filter
             .apply(time(0.0), motion(0.0, 0.7), &config())
             .unwrap();
@@ -133,7 +133,7 @@ mod tests {
             let mut config = config();
             config.position_enabled = position_enabled;
             config.rotation_enabled = !position_enabled;
-            let mut filter = ControllerFilter::default();
+            let mut filter = PoseFilter::default();
             filter.apply(time(0.0), motion(0.0, 0.0), &config);
             let input = motion(0.1, 0.4);
             let output = filter.apply(time(0.01), input, &config).unwrap();
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn resets_and_invalid_input() {
-        let mut filter = ControllerFilter::default();
+        let mut filter = PoseFilter::default();
         for t in [1.0, 1.0, 0.5, 2.0] {
             let out = filter.apply(time(t), motion(t, t), &config()).unwrap();
             assert_eq!(out.pose.position.x, t);
@@ -196,7 +196,7 @@ fn rotation_delta(from: Quat, mut to: Quat) -> Vec3 {
     (to * from.conjugate()).normalize().to_scaled_axis()
 }
 
-impl ControllerFilter {
+impl PoseFilter {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
@@ -205,7 +205,7 @@ impl ControllerFilter {
         &mut self,
         timestamp: Duration,
         mut motion: DeviceMotion,
-        config: &ControllerTremorConfig,
+        config: &PoseStabilizationConfig,
     ) -> Option<DeviceMotion> {
         let mut raw = motion.pose;
         let length = raw.orientation.length_squared();

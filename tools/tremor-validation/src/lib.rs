@@ -17,7 +17,7 @@ pub struct DeviceMotion {
     pub angular_velocity: glam::Vec3,
 }
 
-pub struct ControllerTremorConfig {
+pub struct PoseStabilizationConfig {
     pub position_enabled: bool,
     pub position_min_cutoff: f32,
     pub position_beta: f32,

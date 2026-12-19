@@ -1178,7 +1178,7 @@ pub struct HandSkeletonConfig {
 }
 
 #[derive(SettingsSchema, Serialize, Deserialize, Clone, PartialEq)]
-pub struct ControllerTremorConfig {
+pub struct PoseStabilizationConfig {
     #[schema(flag = "real-time")]
     pub position_enabled: bool,
     #[schema(flag = "real-time")]
@@ -1213,7 +1213,7 @@ pub struct ControllersConfig {
         display_name = "Controller tremor stabilization",
         help = "Experimental controller pose smoothing. Stronger smoothing adds lag. Start with rotation only. Velocity cutoffs only suppress small velocities; they do not smooth poses."
     ))]
-    pub tremor_stabilization: Switch<ControllerTremorConfig>,
+    pub tremor_stabilization: Switch<PoseStabilizationConfig>,
     #[schema(strings(help = "Turning this off will make the controllers appear powered off."))]
     #[schema(flag = "real-time")]
     pub tracked: bool,
@@ -1311,6 +1311,13 @@ pub enum RotationRecenteringMode {
 
 #[derive(SettingsSchema, Serialize, Deserialize, Clone)]
 pub struct HeadsetConfig {
+    #[schema(flag = "real-time")]
+    #[schema(strings(
+        display_name = "Headset tracking stabilization",
+        help = "Smooths the headset pose SteamVR uses to render the view. Start with rotation only for recording. A lower minimum cutoff adds smoothing and head-motion delay."
+    ))]
+    pub tracking_stabilization: Switch<PoseStabilizationConfig>,
+
     #[schema(strings(
         help = r#"Disabled: the playspace origin is determined by the room-scale guardian setup.
 Local floor: the origin is on the floor and resets when long pressing the oculus button.
@@ -1933,6 +1940,19 @@ pub fn session_settings_default() -> SettingsDefault {
             },
         },
         headset: HeadsetConfigDefault {
+            tracking_stabilization: SwitchDefault {
+                enabled: false,
+                content: PoseStabilizationConfigDefault {
+                    position_enabled: false,
+                    position_min_cutoff: 3.0,
+                    position_beta: 3.0,
+                    position_derivative_cutoff: 2.0,
+                    rotation_enabled: true,
+                    rotation_min_cutoff: 3.0,
+                    rotation_beta: 2.0,
+                    rotation_derivative_cutoff: 2.0,
+                },
+            },
             emulation_mode: HeadsetEmulationModeDefault {
                 Custom: HeadsetEmulationModeCustomDefault {
                     serial_number: "Unknown".into(),
@@ -2085,7 +2105,7 @@ pub fn session_settings_default() -> SettingsDefault {
                     steamvr_pipeline_frames: 2.1,
                     tremor_stabilization: SwitchDefault {
                         enabled: false,
-                        content: ControllerTremorConfigDefault {
+                        content: PoseStabilizationConfigDefault {
                             position_enabled: false,
                             position_min_cutoff: 1.5,
                             position_beta: 3.0,
