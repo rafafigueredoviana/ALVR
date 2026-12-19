@@ -3,7 +3,7 @@ use crate::{
     SESSION_MANAGER,
 };
 use alvr_common::{
-    anyhow::{self, Result},
+    anyhow::{self, Context, Result},
     error, info, log, ConnectionState,
 };
 use alvr_events::{ButtonEvent, EventType};
@@ -393,10 +393,14 @@ pub async fn web_server(connection_context: Arc<ConnectionContext>) -> Result<()
         }
     });
 
-    Ok(hyper::Server::bind(&SocketAddr::new(
-        "0.0.0.0".parse().unwrap(),
-        web_server_port,
-    ))
-    .serve(service)
-    .await?)
+    let address = SocketAddr::from(([0, 0, 0, 0], web_server_port));
+    let server = hyper::Server::try_bind(&address).with_context(|| {
+        format!(
+            "Failed to start ALVR's web server on {address}. \
+             Close any other ALVR instance and restart Steam and SteamVR. \
+             If another application uses this port, change the Web server port in ALVR's connection settings."
+        )
+    })?;
+
+    Ok(server.serve(service).await?)
 }

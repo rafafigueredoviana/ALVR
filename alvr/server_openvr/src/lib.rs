@@ -414,6 +414,13 @@ pub unsafe extern "C" fn HmdDriverFactory(
     interface_name: *const c_char,
     return_code: *mut i32,
 ) -> *mut c_void {
+    // Steam probes for watchdog interfaces in its own process. Reject unsupported interfaces
+    // before starting the server, otherwise that process can claim SteamVR's network ports.
+    let provider = CppOpenvrEntryPoint(interface_name, return_code);
+    if provider.is_null() {
+        return provider;
+    }
+
     let Ok(driver_dir) = alvr_server_io::get_driver_dir_from_registered() else {
         return ptr::null_mut();
     };
@@ -500,5 +507,25 @@ pub unsafe extern "C" fn HmdDriverFactory(
         event_loop(events_receiver);
     });
 
-    CppOpenvrEntryPoint(interface_name, return_code)
+    provider
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsupported_interfaces_do_not_start_the_server() {
+        for interface in ["IVRWatchdogProvider_001", "UnsupportedInterface"] {
+            let interface = CString::new(interface).unwrap();
+            let mut return_code = -1;
+
+            let provider = unsafe { HmdDriverFactory(interface.as_ptr(), &mut return_code) };
+
+            assert!(provider.is_null());
+            // VRInitError_Init_InterfaceNotFound, as returned by CppOpenvrEntryPoint.
+            assert_eq!(return_code, 105);
+            assert!(SERVER_CORE_CONTEXT.read().is_none());
+        }
+    }
 }
