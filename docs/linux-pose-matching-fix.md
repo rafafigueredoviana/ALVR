@@ -48,6 +48,8 @@ The packet format between the layer and the driver is unchanged, and no settings
   present before the change and is gone after it.
 * The stack search was checked in a small stripped program with no valid pose, with only a
   tracker, and with a headset and a tracker.
+* Together with #3357, on the same setup: a session of over 13 minutes, including games, with no
+  errors.
 * Not tested: NVIDIA, Wi-Fi streaming, SteamVR versions older than 2.19.7, long sessions.
 
 ## Limitations
@@ -55,10 +57,8 @@ The packet format between the layer and the driver is unchanged, and no settings
 * The search still depends on the stack layout of `vrcompositor`, so a SteamVR update can break
   it. The stream then falls back to the latest pose, which is slightly less accurate.
 * v20.14.1 also needs the layer to implement `vkWaitForPresentKHR`, or `vrcompositor` crashes at
-  startup with recent SteamVR and Mesa versions. #3357 fixes this on `master`. Its diff applies to
-  v20 together with this fix, and the layer sources compile with Vulkan headers 1.3.204 and
-  1.4.370. The tests above used a different local fix for the crash, so the combination with #3357
-  has not been tested at runtime.
+  startup with recent SteamVR and Mesa versions. This branch includes the fix from `master`
+  (#3357).
 
 ## Related
 
