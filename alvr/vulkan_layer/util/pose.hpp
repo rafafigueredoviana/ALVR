@@ -23,4 +23,4 @@ struct TrackedDevicePose_t
   char bDeviceIsConnected;
 };
 
-const TrackedDevicePose_t & find_pose_in_call_stack();
+TrackedDevicePose_t find_pose_in_call_stack();

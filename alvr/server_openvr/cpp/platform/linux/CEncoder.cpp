@@ -221,6 +221,12 @@ void CEncoder::Run() {
 
         bool valid_timestamps = true;
 
+        // About 9 degrees. The all zero pose sent when the layer can't find the pose is at
+        // distance 3 from any rotation, so it never matches.
+        constexpr float MAX_POSE_DISTANCE = 0.05f;
+        bool pose_matching = true;
+        auto last_resync = std::chrono::steady_clock::now();
+
         fprintf(stderr, "CEncoder starting to read present packets");
         present_packet frame_info;
         while (not m_exiting) {
@@ -228,9 +234,31 @@ void CEncoder::Run() {
 
             encode_pipeline->SetParams(GetDynamicEncoderParams());
 
-            auto pose = m_poseHistory->GetBestPoseMatch((const vr::HmdMatrix34_t&)frame_info.pose);
-            if (!pose) {
-                continue;
+            auto pose = m_poseHistory->GetBestPoseMatch(
+                (const vr::HmdMatrix34_t&)frame_info.pose, MAX_POSE_DISTANCE
+            );
+            bool matched = pose.has_value();
+            if (!matched) {
+                // Matching a wrong pose would tag the frame with an arbitrarily old timestamp. The
+                // latest pose is at most a few frames off.
+                pose = m_poseHistory->GetLatestPose();
+                if (!pose) {
+                    continue;
+                }
+
+                // The pose history transform could be outdated
+                auto now = std::chrono::steady_clock::now();
+                if (now - last_resync > std::chrono::seconds(1)) {
+                    last_resync = now;
+                    RequestDriverResync();
+                }
+            }
+            if (matched != pose_matching) {
+                pose_matching = matched;
+                Info(
+                    matched ? "CEncoder: frame pose matching recovered\n"
+                            : "CEncoder: no match for frame pose, using the latest pose\n"
+                );
             }
 
             if (m_captureFrame) {

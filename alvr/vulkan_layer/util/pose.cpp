@@ -61,43 +61,43 @@ bool check_pose(const TrackedDevicePose_t & p)
 // For a smooth experience, the correct pose for a frame must be known.
 // Of course this is not part of vulkan parameters, so we must inspect
 // the stack.
-// First we look for the correct function (CRenderThread::UpdateAsync),
-// then we scan all the local variables, and check for a suitable one.
-// Such a variable is a TrackedDevicePose_t, with both booleans to true,
+// The pose is a local variable of CRenderThread::Update or UpdateAsync. vrcompositor
+// is stripped since SteamVR 2.16, so these functions can't be found by name. They can
+// be recognized by their stack frame, which holds whole arrays of poses and is far
+// larger than the frames of the presentation functions between them and this layer.
+// In such a frame, look for a TrackedDevicePose_t, with both booleans to true,
 // which we compare to 1 to avoid false positives, a tracking result of
 // 200, and a rotation matrix (A*transpose(A)) close to identity.
-const TrackedDevicePose_t & find_pose_in_call_stack()
+// The HMD is always the first entry of a pose array. The search is repeated for each
+// frame because, until the HMD has a valid pose, it can match another tracked device.
+// Returns an all zero pose if nothing was found.
+TrackedDevicePose_t find_pose_in_call_stack()
 {
-  static TrackedDevicePose_t * res;
-  if (res != nullptr)
-    return *res;
-  static TrackedDevicePose_t notfound;
+  constexpr unw_word_t min_frame_size = 0x1000;
+
   unw_context_t ctx;
   unw_getcontext(&ctx);
   unw_cursor_t cursor;
   unw_init_local(&cursor, &ctx);
+
+  if (unw_step(&cursor) <= 0)
+    return {};
+  unw_word_t sp;
+  unw_get_reg(&cursor, UNW_REG_SP, &sp);
   while (unw_step(&cursor) > 0)
   {
-    char name[1024];
-    unw_word_t off;
-    unw_get_proc_name(&cursor, name, sizeof(name), &off);
-    if ((strcmp("_ZN13CRenderThread11UpdateAsyncEv", name) == 0) || (strcmp("_ZN13CRenderThread6UpdateEv", name) == 0))
+    unw_word_t sp_end;
+    unw_get_reg(&cursor, UNW_REG_SP, &sp_end);
+    if (sp_end >= sp + min_frame_size)
     {
-      unw_word_t sp, sp_end;
-      unw_get_reg(&cursor, UNW_REG_SP, &sp);
-      unw_step(&cursor);
-      unw_get_reg(&cursor, UNW_REG_SP, &sp_end);
-      for (uintptr_t addr = sp ; addr < sp_end; addr += 4)
+      for (uintptr_t addr = sp; addr + sizeof(TrackedDevicePose_t) <= sp_end; addr += 4)
       {
-        TrackedDevicePose_t * p = (TrackedDevicePose_t *) addr;
+        const auto * p = reinterpret_cast<const TrackedDevicePose_t *>(addr);
         if (check_pose(*p))
-        {
-          res = p;
           return *p;
-        }
       }
-      return notfound;
     }
+    sp = sp_end;
   }
-  return notfound;
+  return {};
 }

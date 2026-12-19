@@ -3,6 +3,7 @@
 #include "ALVR-common/packet_types.h"
 #include "openvr_driver_wrap.h"
 
+#include <limits>
 #include <list>
 #include <mutex>
 #include <optional>
@@ -17,7 +18,12 @@ public:
 
     void OnPoseUpdated(uint64_t targetTimestampNs, FfiDeviceMotion motion);
 
-    std::optional<TrackingHistoryFrame> GetBestPoseMatch(const vr::HmdMatrix34_t& pose) const;
+    // maxDistance is the largest accepted squared distance between rotation matrices
+    std::optional<TrackingHistoryFrame> GetBestPoseMatch(
+        const vr::HmdMatrix34_t& pose, float maxDistance = std::numeric_limits<float>::max()
+    ) const;
+    // Return the most recent pose
+    std::optional<TrackingHistoryFrame> GetLatestPose() const;
     // Return the most recent pose known at the given timestamp
     std::optional<TrackingHistoryFrame> GetPoseAt(uint64_t timestampNs) const;
 

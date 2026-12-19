@@ -40,7 +40,7 @@ void PoseHistory::OnPoseUpdated(uint64_t targetTimestampNs, FfiDeviceMotion moti
 }
 
 std::optional<PoseHistory::TrackingHistoryFrame>
-PoseHistory::GetBestPoseMatch(const vr::HmdMatrix34_t& pose) const {
+PoseHistory::GetBestPoseMatch(const vr::HmdMatrix34_t& pose, float maxDistance) const {
     std::unique_lock<std::mutex> lock(m_mutex);
     float minDiff = 100000;
     auto minIt = m_poseBuffer.begin();
@@ -60,12 +60,20 @@ PoseHistory::GetBestPoseMatch(const vr::HmdMatrix34_t& pose) const {
             minDiff = distance;
         }
     }
-    if (minIt != m_poseBuffer.end()) {
+    if (minIt != m_poseBuffer.end() && minDiff <= maxDistance) {
         return *minIt;
     }
 
     Debug("PoseHistory::GetBestPoseMatch: No pose matched.");
     return {};
+}
+
+std::optional<PoseHistory::TrackingHistoryFrame> PoseHistory::GetLatestPose() const {
+    std::unique_lock<std::mutex> lock(m_mutex);
+    if (m_poseBuffer.empty()) {
+        return {};
+    }
+    return m_poseBuffer.back();
 }
 
 std::optional<PoseHistory::TrackingHistoryFrame> PoseHistory::GetPoseAt(uint64_t timestampNs

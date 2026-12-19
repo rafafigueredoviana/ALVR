@@ -414,7 +414,7 @@ VkResult swapchain_base::queue_present(VkQueue queue, const VkPresentInfoKHR *pr
     VkResult result;
     bool descendent_started_presenting = false;
 
-    const auto & pose = find_pose_in_call_stack();
+    const auto pose = find_pose_in_call_stack();
 
     if (m_descendant != VK_NULL_HANDLE) {
         auto *desc = reinterpret_cast<swapchain_base *>(m_descendant);
