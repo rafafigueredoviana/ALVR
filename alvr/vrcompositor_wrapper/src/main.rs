@@ -1,3 +1,24 @@
+// vrserver looks for a process named "vrcompositor" and reports error 303 if there is none. The name
+// comes from the last component of the executed path, so run vrcompositor.real through a symlink with
+// the expected name.
+#[cfg(target_os = "linux")]
+fn create_named_link(launcher_path: &str) -> std::io::Result<std::path::PathBuf> {
+    let link_dir = std::path::Path::new(launcher_path).with_file_name("alvr_vrcompositor");
+    let link_path = link_dir.join("vrcompositor");
+    let target = std::path::Path::new("../vrcompositor.real");
+
+    std::fs::create_dir_all(&link_dir)?;
+    if !std::fs::read_link(&link_path).is_ok_and(|path| path == target) {
+        std::fs::remove_file(&link_path).ok();
+        std::os::unix::fs::symlink(target, &link_path)?;
+    }
+
+    // Make sure the link resolves
+    std::fs::metadata(&link_path)?;
+
+    Ok(link_path)
+}
+
 #[cfg(target_os = "linux")]
 fn main() {
     let argv0 = std::env::args().next().unwrap();
@@ -37,7 +58,12 @@ fn main() {
         );
     }
 
-    let err = exec::execvp(argv0 + ".real", std::env::args());
+    let real_path = create_named_link(&argv0).unwrap_or_else(|err| {
+        println!("Failed to create vrcompositor link: {err}");
+        (argv0 + ".real").into()
+    });
+
+    let err = exec::execvp(real_path, std::env::args());
     println!("Failed to run vrcompositor {err}");
 }
 
